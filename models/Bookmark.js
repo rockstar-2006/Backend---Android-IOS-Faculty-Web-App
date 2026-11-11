@@ -12,8 +12,11 @@ const questionSchema = new mongoose.Schema({
   },
   options: [String],
   answer: String,
-  explanation: String
-});
+  explanation: String,
+  imageUrl: String,
+  marks: Number,
+  difficulty: String
+}, { _id: false, strict: false });
 
 const bookmarkSchema = new mongoose.Schema({
   userId: {
@@ -31,17 +34,20 @@ const bookmarkSchema = new mongoose.Schema({
     enum: ['question', 'quiz'],
     default: 'question'
   },
-  // For single question bookmarks (legacy)
+  // For single question bookmarks
   question: {
     id: String,
     type: {
       type: String,
-      enum: ['mcq', 'short-answer', 'mixed']
+      default: 'mcq'
     },
     question: String,
     options: [String],
     answer: String,
-    explanation: String
+    explanation: String,
+    imageUrl: String,
+    marks: Number,
+    difficulty: String
   },
   // For full quiz bookmarks
   quiz: {
@@ -51,15 +57,12 @@ const bookmarkSchema = new mongoose.Schema({
     numQuestions: Number,
     questionType: String,
     duration: Number,
-    difficulty: {
-      type: String,
-      enum: ['easy', 'medium', 'hard', 'mixed']
-    }
+    difficulty: String
   },
   createdAt: {
     type: Date,
     default: Date.now
   }
-});
+}, { strict: false });
 
 module.exports = mongoose.model('Bookmark', bookmarkSchema);

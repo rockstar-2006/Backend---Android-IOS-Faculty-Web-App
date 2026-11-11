@@ -654,4 +654,216 @@ router.post('/student/batch-delete', async (req, res) => {
   }
 });
 
+// 📌 15. Bookmark a Quiz for a Faculty Member (Admin Action)
+router.post('/faculty/:facultyId/bookmark-quiz/:quizId', async (req, res) => {
+  try {
+    const { facultyId, quizId } = req.params;
+
+    const faculty = await User.findById(facultyId);
+    if (!faculty) {
+      return res.status(404).json({ success: false, message: 'Faculty member not found' });
+    }
+
+    const quiz = await Quiz.findById(quizId);
+    if (!quiz) {
+      return res.status(404).json({ success: false, message: 'Assessment quiz not found' });
+    }
+
+    const folderName = (quiz.title || 'Imported Assessment').trim();
+
+    // 1. Find or create a folder named after the Quiz for this faculty
+    let folder = await Folder.findOne({ userId: faculty._id, name: folderName });
+    if (!folder) {
+      folder = await Folder.create({
+        name: folderName,
+        userId: faculty._id
+      });
+    }
+
+    let questionsAdded = 0;
+    const questions = quiz.questions || [];
+
+    // 2. Add each question as an individual bookmark in the folder
+    for (const q of questions) {
+      const qText = (q.question || '').trim();
+      if (!qText) continue;
+
+      const existingBm = await Bookmark.findOne({
+        userId: faculty._id,
+        folderId: folder._id,
+        'question.question': qText
+      });
+
+      if (!existingBm) {
+        await Bookmark.create({
+          userId: faculty._id,
+          folderId: folder._id,
+          type: 'question',
+          question: {
+            id: q.id || q._id?.toString(),
+            type: q.type || 'mcq',
+            question: qText,
+            options: q.options || [],
+            answer: q.answer || q.correctAnswer || '',
+            explanation: q.explanation || '',
+            imageUrl: q.imageUrl || '',
+            marks: q.marks || 1,
+            difficulty: q.difficulty || 'medium'
+          }
+        });
+        questionsAdded++;
+      }
+    }
+
+    // 3. Also ensure a full quiz bookmark exists in this folder
+    const existingQuizBm = await Bookmark.findOne({
+      userId: faculty._id,
+      folderId: folder._id,
+      type: 'quiz',
+      'quiz.title': folderName
+    });
+
+    if (!existingQuizBm) {
+      await Bookmark.create({
+        userId: faculty._id,
+        folderId: folder._id,
+        type: 'quiz',
+        quiz: {
+          title: folderName,
+          description: quiz.description,
+          questions: questions,
+          numQuestions: questions.length,
+          questionType: quiz.questionType || 'mcq',
+          duration: quiz.duration || 30,
+          difficulty: quiz.difficulty || 'medium'
+        }
+      });
+    }
+
+    res.json({
+      success: true,
+      message: `Successfully bookmarked "${folderName}" (${questions.length} questions) to Prof. ${faculty.name}'s library.`,
+      folderId: folder._id,
+      folderName: folder.name,
+      questionsAdded,
+      totalQuestions: questions.length
+    });
+  } catch (error) {
+    console.error('Admin bookmark quiz error:', error);
+    res.status(500).json({ success: false, message: 'Failed to bookmark quiz for faculty', error: error.message });
+  }
+});
+
+// 📌 16. Sync All Quizzes for a Faculty Member into Bookmarks
+router.post('/faculty/:facultyId/sync-all-bookmarks', async (req, res) => {
+  try {
+    const { facultyId } = req.params;
+
+    const faculty = await User.findById(facultyId);
+    if (!faculty) {
+      return res.status(404).json({ success: false, message: 'Faculty member not found' });
+    }
+
+    const quizzes = await Quiz.find({
+      $or: [
+        { userId: faculty._id },
+        { createdBy: faculty._id.toString() },
+        { createdBy: faculty.email },
+        { createdBy: faculty.name }
+      ]
+    });
+
+    if (quizzes.length === 0) {
+      return res.json({
+        success: true,
+        message: `No assessments found for Prof. ${faculty.name} to sync.`,
+        syncedCount: 0
+      });
+    }
+
+    let syncedCount = 0;
+    let totalQuestionsAdded = 0;
+
+    for (const quiz of quizzes) {
+      const folderName = (quiz.title || 'Assessment').trim();
+
+      let folder = await Folder.findOne({ userId: faculty._id, name: folderName });
+      if (!folder) {
+        folder = await Folder.create({
+          name: folderName,
+          userId: faculty._id
+        });
+      }
+
+      const questions = quiz.questions || [];
+      for (const q of questions) {
+        const qText = (q.question || '').trim();
+        if (!qText) continue;
+
+        const existingBm = await Bookmark.findOne({
+          userId: faculty._id,
+          folderId: folder._id,
+          'question.question': qText
+        });
+
+        if (!existingBm) {
+          await Bookmark.create({
+            userId: faculty._id,
+            folderId: folder._id,
+            type: 'question',
+            question: {
+              id: q.id || q._id?.toString(),
+              type: q.type || 'mcq',
+              question: qText,
+              options: q.options || [],
+              answer: q.answer || q.correctAnswer || '',
+              explanation: q.explanation || '',
+              imageUrl: q.imageUrl || '',
+              marks: q.marks || 1,
+              difficulty: q.difficulty || 'medium'
+            }
+          });
+          totalQuestionsAdded++;
+        }
+      }
+
+      const existingQuizBm = await Bookmark.findOne({
+        userId: faculty._id,
+        folderId: folder._id,
+        type: 'quiz',
+        'quiz.title': folderName
+      });
+
+      if (!existingQuizBm) {
+        await Bookmark.create({
+          userId: faculty._id,
+          folderId: folder._id,
+          type: 'quiz',
+          quiz: {
+            title: folderName,
+            description: quiz.description,
+            questions: questions,
+            numQuestions: questions.length,
+            questionType: quiz.questionType || 'mcq',
+            duration: quiz.duration || 30,
+            difficulty: quiz.difficulty || 'medium'
+          }
+        });
+      }
+
+      syncedCount++;
+    }
+
+    res.json({
+      success: true,
+      message: `Synchronized ${syncedCount} assessment(s) with ${totalQuestionsAdded} question(s) into Prof. ${faculty.name}'s library!`,
+      syncedCount,
+      totalQuestionsAdded
+    });
+  } catch (error) {
+    console.error('Admin sync all bookmarks error:', error);
+    res.status(500).json({ success: false, message: 'Failed to sync assessments to bookmarks', error: error.message });
+  }
+});
+
 module.exports = router;

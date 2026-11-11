@@ -1,6 +1,8 @@
 const express = require('express');
 const Quiz = require('../models/Quiz');
 const Student = require('../models/Student');
+const Folder = require('../models/Folder');
+const Bookmark = require('../models/Bookmark');
 const { protect } = require('../middleware/auth');
 const emailService = require('../services/emailService');
 const quizCache = require('../utils/quizCache');
@@ -169,9 +171,65 @@ router.post('/save', express.json({ limit: '50mb' }), express.urlencoded({ limit
 
     console.log('✅ Quiz saved successfully. ID:', quiz._id);
 
+    // 📌 Auto-sync saved quiz into faculty's Bookmarks library
+    try {
+      const folderName = title.trim();
+      let folder = await Folder.findOne({ userId: req.user._id, name: folderName });
+      if (!folder) {
+        folder = await Folder.create({ name: folderName, userId: req.user._id });
+      }
+
+      for (const q of validatedQuestions) {
+        const qText = (q.question || '').trim();
+        if (!qText) continue;
+
+        const existingBm = await Bookmark.findOne({
+          userId: req.user._id,
+          folderId: folder._id,
+          'question.question': qText
+        });
+
+        if (!existingBm) {
+          await Bookmark.create({
+            userId: req.user._id,
+            folderId: folder._id,
+            type: 'question',
+            question: q
+          });
+        }
+      }
+
+      const existingQuizBm = await Bookmark.findOne({
+        userId: req.user._id,
+        folderId: folder._id,
+        type: 'quiz',
+        'quiz.title': folderName
+      });
+
+      if (!existingQuizBm) {
+        await Bookmark.create({
+          userId: req.user._id,
+          folderId: folder._id,
+          type: 'quiz',
+          quiz: {
+            title: folderName,
+            description: quizData.description,
+            questions: validatedQuestions,
+            numQuestions: validatedQuestions.length,
+            questionType: quizData.questionType,
+            duration: quizData.duration,
+            difficulty: quizData.difficulty
+          }
+        });
+      }
+      console.log('📌 Auto-bookmarked quiz into faculty library:', folderName);
+    } catch (bmErr) {
+      console.warn('⚠️ Auto-bookmark non-fatal error:', bmErr.message);
+    }
+
     res.json({
       success: true,
-      message: 'Quiz saved successfully',
+      message: 'Quiz saved successfully and synced to Question Bank',
       quizId: quiz._id,
       quiz: quiz
     });
@@ -183,6 +241,97 @@ router.post('/save', express.json({ limit: '50mb' }), express.urlencoded({ limit
       message: 'Failed to save quiz',
       error: error.message
     });
+  }
+});
+
+// 📌 Bookmark an existing quiz into faculty's library
+router.post('/:id/bookmark', protect, async (req, res) => {
+  try {
+    const quiz = await Quiz.findOne({
+      _id: req.params.id,
+      userId: req.user._id
+    });
+
+    if (!quiz) {
+      return res.status(404).json({ success: false, message: 'Quiz not found' });
+    }
+
+    const folderName = (quiz.title || 'Assessment').trim();
+
+    let folder = await Folder.findOne({ userId: req.user._id, name: folderName });
+    if (!folder) {
+      folder = await Folder.create({ name: folderName, userId: req.user._id });
+    }
+
+    let questionsAdded = 0;
+    const questions = quiz.questions || [];
+
+    for (const q of questions) {
+      const qText = (q.question || '').trim();
+      if (!qText) continue;
+
+      const existingBm = await Bookmark.findOne({
+        userId: req.user._id,
+        folderId: folder._id,
+        'question.question': qText
+      });
+
+      if (!existingBm) {
+        await Bookmark.create({
+          userId: req.user._id,
+          folderId: folder._id,
+          type: 'question',
+          question: {
+            id: q.id || q._id?.toString(),
+            type: q.type || 'mcq',
+            question: qText,
+            options: q.options || [],
+            answer: q.answer || q.correctAnswer || '',
+            explanation: q.explanation || '',
+            imageUrl: q.imageUrl || '',
+            marks: q.marks || 1,
+            difficulty: q.difficulty || 'medium'
+          }
+        });
+        questionsAdded++;
+      }
+    }
+
+    const existingQuizBm = await Bookmark.findOne({
+      userId: req.user._id,
+      folderId: folder._id,
+      type: 'quiz',
+      'quiz.title': folderName
+    });
+
+    if (!existingQuizBm) {
+      await Bookmark.create({
+        userId: req.user._id,
+        folderId: folder._id,
+        type: 'quiz',
+        quiz: {
+          title: folderName,
+          description: quiz.description,
+          questions: questions,
+          numQuestions: questions.length,
+          questionType: quiz.questionType || 'mcq',
+          duration: quiz.duration || 30,
+          difficulty: quiz.difficulty || 'medium'
+        }
+      });
+    }
+
+    res.json({
+      success: true,
+      message: `Successfully bookmarked "${folderName}" (${questions.length} questions) to your Question Bank folder!`,
+      folderId: folder._id,
+      folderName: folder.name,
+      questionsAdded,
+      totalQuestions: questions.length
+    });
+  } catch (error) {
+    console.error('Quiz bookmark error:', error);
+    res.status(500).json({ success: false, message: 'Failed to bookmark quiz', error: error.message });
   }
 });
 
