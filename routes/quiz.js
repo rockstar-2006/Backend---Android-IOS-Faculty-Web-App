@@ -94,7 +94,7 @@ router.post('/save', express.json({ limit: '50mb' }), express.urlencoded({ limit
     } = req.body;
 
     // Validate required fields
-    if (!title) {
+    if (!title || !title.trim()) {
       return res.status(400).json({
         success: false,
         message: 'Quiz title is required'
@@ -108,35 +108,39 @@ router.post('/save', express.json({ limit: '50mb' }), express.urlencoded({ limit
       });
     }
 
-    // Validate each question
+    // Validate and normalize each question
     const validatedQuestions = [];
     for (let i = 0; i < questions.length; i++) {
       const q = questions[i];
+      const qText = (q.question || `Question ${i + 1}`).trim();
 
-      if (!q.question || q.question.trim() === '') {
-        return res.status(400).json({
-          success: false,
-          message: `Question ${i + 1} has empty question text`
-        });
+      let qType = q.type || 'mcq';
+      let options = Array.isArray(q.options) 
+        ? q.options.map(o => String(typeof o === 'object' && o !== null ? (o.text || '') : o).trim()).filter(Boolean)
+        : [];
+
+      // If marked as mcq but has no options, adjust to short-answer
+      if (qType === 'mcq' && options.length === 0) {
+        qType = 'short-answer';
+      } else if ((qType === 'truefalse' || qType === 'true-false') && options.length === 0) {
+        options = ['True', 'False'];
+      } else if (qType === 'mcq' && options.length === 1) {
+        options.push('None of the above');
       }
 
-      if (q.type === 'mcq') {
-        if (!q.options || !Array.isArray(q.options) || q.options.length < 2) {
-          return res.status(400).json({
-            success: false,
-            message: `Question ${i + 1}: MCQ must have at least 2 options`
-          });
-        }
+      // Determine answer fallback
+      let ans = String(q.correctAnswer || q.answer || '').trim();
+      if (!ans && options.length > 0) {
+        ans = options[0];
       }
 
-      // Handle both naming conventions: correctAnswer or answer
       validatedQuestions.push({
-        question: q.question.trim(),
-        options: q.options || [],
-        answer: q.correctAnswer || q.answer || '',
+        question: qText,
+        options: options,
+        answer: ans,
         explanation: q.explanation || '',
-        marks: q.marks || 1,
-        type: q.type || 'mcq',
+        marks: Number(q.marks) || 1,
+        type: qType,
         difficulty: q.difficulty || 'medium',
         imageUrl: q.imageUrl || ''
       });

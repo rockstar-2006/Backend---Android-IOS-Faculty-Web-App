@@ -12,7 +12,8 @@ const questionSchema = new mongoose.Schema({
   }],
   answer: {
     type: String,
-    required: true,
+    required: false,
+    default: '',
     trim: true
   },
   explanation: {
@@ -23,16 +24,14 @@ const questionSchema = new mongoose.Schema({
   marks: {
     type: Number,
     default: 1,
-    min: 0.5
+    min: 0
   },
   type: {
     type: String,
-    enum: ['mcq', 'short-answer', 'mixed'],
     default: 'mcq'
   },
   difficulty: {
     type: String,
-    enum: ['easy', 'medium', 'hard', 'mixed'],
     default: 'medium'
   },
   imageUrl: {
@@ -40,7 +39,7 @@ const questionSchema = new mongoose.Schema({
     trim: true,
     default: ''
   }
-});
+}, { strict: false });
 
 const quizSchema = new mongoose.Schema({
   title: {
@@ -56,8 +55,8 @@ const quizSchema = new mongoose.Schema({
   questions: [questionSchema],
   numQuestions: {
     type: Number,
-    default: 0,
-    min: 1
+    default: 1,
+    min: 0
   },
   totalMarks: {
     type: Number,
@@ -70,12 +69,10 @@ const quizSchema = new mongoose.Schema({
   },
   difficulty: {
     type: String,
-    enum: ['easy', 'medium', 'hard', 'mixed'],
     default: 'medium'
   },
   questionType: {
     type: String,
-    enum: ['mcq', 'short-answer', 'mixed'],
     default: 'mcq'
   },
   userId: {
