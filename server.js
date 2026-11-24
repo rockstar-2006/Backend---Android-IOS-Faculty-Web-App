@@ -15,6 +15,7 @@ const studentAuthRoutes = require('./routes/studentAuth');
 const studentAuthQuizRoutes = require('./routes/studentAuthQuiz');
 const adminRoutes = require('./routes/admin');
 const systemRoutes = require('./routes/system');
+const publicQuizRoutes = require('./routes/publicQuiz');
 const { errorHandler, notFound } = require('./middleware/errorHandler');
 const { createIndexes } = require('./config/dbIndexes');
 const { seedAdminUser } = require('./config/adminSeeder');
@@ -170,6 +171,7 @@ app.use('/api/student-quiz', studentQuizRoutes);
 
 app.use('/api/student', studentAuthRoutes);
 app.use('/api/student', studentAuthQuizRoutes);
+app.use('/api/public-quiz', publicQuizRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/system', systemRoutes);
 

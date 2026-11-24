@@ -9,19 +9,21 @@ class ExcelService {
       ['Generated on:', new Date().toLocaleString()],
       ['Total Students:', attempts.length],
       [],
-      ['Name', 'USN', 'Email', 'Branch', 'Year', 'Semester', 'Section', 'Total Marks', 'Max Marks', 'Percentage (%)', 'Status', 'Violation Reason', 'Submitted At']
+      ['Name', 'Roll No / USN', 'Class / Level', 'Email', 'Branch', 'Year', 'Semester', 'Section', 'Type', 'Total Marks', 'Max Marks', 'Percentage (%)', 'Status', 'Violation Reason', 'Submitted At']
     ];
 
     // Add student data
     attempts.forEach(attempt => {
       wsData.push([
         attempt.studentName || 'N/A',
-        attempt.studentUSN || 'N/A',
+        attempt.studentRollNo || attempt.studentUSN || 'N/A',
+        attempt.academicLevel || attempt.studentYear || 'N/A',
         attempt.studentEmail || 'N/A',
         attempt.studentBranch || 'N/A',
         attempt.studentYear || 'N/A',
         attempt.studentSemester || 'N/A',
         attempt.studentSection || '',
+        attempt.isPublicAttempt ? 'Public Link' : 'Enrolled',
         attempt.totalMarks || 0,
         attempt.maxMarks || 0,
         attempt.percentage || 0,

@@ -356,7 +356,9 @@ router.put('/:id', express.json({ limit: '50mb' }), express.urlencoded({ limit: 
       startTime,
       endDate,
       endTime,
-      timezone
+      timezone,
+      isPublicLinkEnabled,
+      publicRegistrationConfig
     } = req.body;
 
     // Prepare update data
@@ -374,6 +376,13 @@ router.put('/:id', express.json({ limit: '50mb' }), express.urlencoded({ limit: 
       timezone,
       updatedAt: Date.now()
     };
+
+    if (typeof isPublicLinkEnabled !== 'undefined') {
+      updateData.isPublicLinkEnabled = isPublicLinkEnabled;
+    }
+    if (publicRegistrationConfig) {
+      updateData.publicRegistrationConfig = publicRegistrationConfig;
+    }
 
     // If updating questions, validate and process them
     if (questions && Array.isArray(questions)) {
@@ -424,6 +433,38 @@ router.put('/:id', express.json({ limit: '50mb' }), express.urlencoded({ limit: 
       success: false,
       message: error.message
     });
+  }
+});
+
+// Configure public registration form
+router.put('/:id/public-config', protect, async (req, res) => {
+  try {
+    const { isPublicLinkEnabled, publicRegistrationConfig } = req.body;
+    const update = {};
+    if (typeof isPublicLinkEnabled !== 'undefined') update.isPublicLinkEnabled = isPublicLinkEnabled;
+    if (publicRegistrationConfig) update.publicRegistrationConfig = publicRegistrationConfig;
+
+    const quiz = await Quiz.findOneAndUpdate(
+      { _id: req.params.id, userId: req.user._id },
+      { $set: update },
+      { new: true }
+    );
+
+    if (!quiz) {
+      return res.status(404).json({ success: false, message: 'Quiz not found' });
+    }
+
+    quizCache.del(req.params.id);
+
+    res.json({
+      success: true,
+      message: 'Public registration form settings updated successfully',
+      isPublicLinkEnabled: quiz.isPublicLinkEnabled,
+      publicRegistrationConfig: quiz.publicRegistrationConfig
+    });
+  } catch (error) {
+    console.error('Error updating public config:', error);
+    res.status(500).json({ success: false, message: error.message });
   }
 });
 

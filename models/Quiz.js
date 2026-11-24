@@ -133,6 +133,41 @@ const quizSchema = new mongoose.Schema({
     min: 0,
     max: 100,
     description: 'Percentage score required to pass (0-100)'
+  },
+  // 🌐 Public Open-Web Proctored Quiz Configuration
+  isPublicLinkEnabled: {
+    type: Boolean,
+    default: true
+  },
+  publicRegistrationConfig: {
+    requireName: { type: Boolean, default: true },
+    nameLabel: { type: String, default: 'Full Name' },
+    requireRollNo: { type: Boolean, default: true },
+    rollNoLabel: { type: String, default: 'Roll Number / USN / Reg No' },
+    requireAcademicLevel: { type: Boolean, default: true },
+    academicLevelLabel: { type: String, default: 'Academic Level / Class' },
+    academicLevels: {
+      type: [String],
+      default: [
+        'High School (8th - 10th)',
+        '1st PUC / 11th Grade',
+        '2nd PUC / 12th Grade',
+        'Diploma',
+        'Undergraduate - 1st Year',
+        'Undergraduate - 2nd Year',
+        'Undergraduate - 3rd Year',
+        'Undergraduate - 4th Year',
+        'Postgraduate / Masters',
+        'Other'
+      ]
+    },
+    requireSection: { type: Boolean, default: false },
+    sectionLabel: { type: String, default: 'Section / Division' },
+    requireBranch: { type: Boolean, default: false },
+    branchLabel: { type: String, default: 'Stream / Branch / Department' },
+    requireEmail: { type: Boolean, default: false },
+    requirePhone: { type: Boolean, default: false },
+    allowInstantResults: { type: Boolean, default: true }
   }
 }, {
   timestamps: true

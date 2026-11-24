@@ -46,26 +46,53 @@ const quizAttemptSchema = new mongoose.Schema({
     trim: true,
     uppercase: true
   },
+  studentRollNo: {
+    type: String,
+    trim: true,
+    default: ''
+  },
   studentEmail: {
     type: String,
-    required: true,
+    required: false,
     trim: true,
-    lowercase: true
+    lowercase: true,
+    default: ''
+  },
+  studentPhone: {
+    type: String,
+    trim: true,
+    default: ''
   },
   studentBranch: {
     type: String,
-    trim: true
+    trim: true,
+    default: ''
   },
   studentYear: {
-    type: String
+    type: String,
+    default: ''
+  },
+  academicLevel: {
+    type: String,
+    trim: true,
+    default: ''
   },
   studentSemester: {
-    type: String
+    type: String,
+    default: ''
   },
   studentSection: {
     type: String,
     trim: true,
     default: ''
+  },
+  isPublicAttempt: {
+    type: Boolean,
+    default: false
+  },
+  customFieldsData: {
+    type: mongoose.Schema.Types.Mixed,
+    default: {}
   },
   answers: [attemptAnswerSchema],
   totalMarks: {
@@ -109,7 +136,7 @@ const quizAttemptSchema = new mongoose.Schema({
   violations: [{
     violationType: {
       type: String,
-      enum: ['app-switch', 'focus-loss', 'split-screen', 'overlay', 'keyboard-shortcut'],
+      default: 'focus-loss'
     },
     reason: {
       type: String,
