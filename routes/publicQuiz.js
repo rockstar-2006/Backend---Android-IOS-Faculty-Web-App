@@ -6,6 +6,25 @@ const gradingService = require('../services/gradingService');
 
 const router = express.Router();
 
+function generateShortCode() {
+  const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return code;
+}
+
+async function findQuizByIdOrCode(identifier) {
+  if (!identifier) return null;
+  const clean = String(identifier).trim();
+  if (clean.match(/^[0-9a-fA-F]{24}$/)) {
+    const byId = await Quiz.findById(clean);
+    if (byId) return byId;
+  }
+  return await Quiz.findOne({ shortCode: clean.toUpperCase() });
+}
+
 /**
  * 🌐 1. Fetch Public Quiz Information & Registration Form Config
  * Students land on this endpoint to load the exam header and registration fields.
@@ -15,13 +34,19 @@ router.get('/:quizId/info', async (req, res) => {
   try {
     const { quizId } = req.params;
 
-    if (!quizId || !quizId.match(/^[0-9a-fA-F]{24}$/)) {
+    if (!quizId) {
       return res.status(400).json({ success: false, message: 'Invalid examination link' });
     }
 
-    const quiz = await Quiz.findById(quizId);
+    const quiz = await findQuizByIdOrCode(quizId);
     if (!quiz) {
       return res.status(404).json({ success: false, message: 'Assessment quiz not found' });
+    }
+
+    // Ensure shortCode exists
+    if (!quiz.shortCode) {
+      quiz.shortCode = generateShortCode();
+      await quiz.save().catch(() => {});
     }
 
     // Check if public access is enabled by faculty
@@ -78,6 +103,7 @@ router.get('/:quizId/info', async (req, res) => {
       success: true,
       quiz: {
         id: quiz._id,
+        shortCode: quiz.shortCode,
         title: quiz.title,
         description: quiz.description,
         duration: quiz.duration || 30,
@@ -117,11 +143,11 @@ router.post('/:quizId/start', async (req, res) => {
       customFieldsData
     } = req.body;
 
-    if (!quizId || !quizId.match(/^[0-9a-fA-F]{24}$/)) {
+    if (!quizId) {
       return res.status(400).json({ success: false, message: 'Invalid quiz ID' });
     }
 
-    const quiz = await Quiz.findById(quizId);
+    const quiz = await findQuizByIdOrCode(quizId);
     if (!quiz) {
       return res.status(404).json({ success: false, message: 'Quiz not found' });
     }

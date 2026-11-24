@@ -139,6 +139,13 @@ const quizSchema = new mongoose.Schema({
     type: Boolean,
     default: true
   },
+  shortCode: {
+    type: String,
+    unique: true,
+    sparse: true,
+    trim: true,
+    uppercase: true
+  },
   publicRegistrationConfig: {
     requireName: { type: Boolean, default: true },
     nameLabel: { type: String, default: 'Full Name' },
@@ -176,6 +183,7 @@ const quizSchema = new mongoose.Schema({
 // Index for faster queries
 quizSchema.index({ userId: 1, createdAt: -1 });
 quizSchema.index({ sharedWith: 1, createdAt: -1 });
+quizSchema.index({ shortCode: 1 });
 quizSchema.index({ title: 'text', description: 'text' });
 
 // Method to check if quiz is currently accessible

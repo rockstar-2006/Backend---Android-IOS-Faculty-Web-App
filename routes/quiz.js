@@ -8,6 +8,15 @@ const emailService = require('../services/emailService');
 const quizCache = require('../utils/quizCache');
 const router = express.Router();
 
+function generateShortCode() {
+  const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return code;
+}
+
 // Get all quizzes with attempt statistics
 router.get('/results/all', protect, async (req, res) => {
   try {
@@ -167,6 +176,9 @@ router.post('/save', express.json({ limit: '50mb' }), express.urlencoded({ limit
       startTime: startTime || null,
       endDate: endDate || null,
       endTime: endTime || null,
+      shortCode: req.body.shortCode || generateShortCode(),
+      isPublicLinkEnabled: req.body.isPublicLinkEnabled !== false,
+      publicRegistrationConfig: req.body.publicRegistrationConfig || {},
       timezone: timezone || 'Asia/Kolkata'
     };
 
