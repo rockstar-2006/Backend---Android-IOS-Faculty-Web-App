@@ -448,13 +448,14 @@ router.put('/:id', express.json({ limit: '50mb' }), express.urlencoded({ limit: 
   }
 });
 
-// Configure public registration form
+// Configure public registration form & timer
 router.put('/:id/public-config', protect, async (req, res) => {
   try {
-    const { isPublicLinkEnabled, publicRegistrationConfig } = req.body;
+    const { isPublicLinkEnabled, publicRegistrationConfig, duration } = req.body;
     const update = {};
     if (typeof isPublicLinkEnabled !== 'undefined') update.isPublicLinkEnabled = isPublicLinkEnabled;
     if (publicRegistrationConfig) update.publicRegistrationConfig = publicRegistrationConfig;
+    if (typeof duration !== 'undefined' && Number(duration) > 0) update.duration = Number(duration);
 
     const quiz = await Quiz.findOneAndUpdate(
       { _id: req.params.id, userId: req.user._id },
@@ -470,9 +471,10 @@ router.put('/:id/public-config', protect, async (req, res) => {
 
     res.json({
       success: true,
-      message: 'Public registration form settings updated successfully',
+      message: 'Public registration form & timer settings updated successfully',
       isPublicLinkEnabled: quiz.isPublicLinkEnabled,
-      publicRegistrationConfig: quiz.publicRegistrationConfig
+      publicRegistrationConfig: quiz.publicRegistrationConfig,
+      duration: quiz.duration
     });
   } catch (error) {
     console.error('Error updating public config:', error);
