@@ -366,12 +366,23 @@ router.post('/submit', async (req, res) => {
       answers
     );
 
+    const normalizedReason = typeof reason === 'string' ? reason.trim() : '';
+    const isViolationBlock = Boolean(
+      normalizedReason &&
+      normalizedReason.toLowerCase() !== 'student normal submission' &&
+      normalizedReason.toLowerCase() !== 'normal submission'
+    );
+
     attempt.answers = grading.gradedAnswers;
     attempt.totalMarks = grading.totalMarks;
     attempt.maxMarks = grading.maxMarks;
     attempt.percentage = grading.percentage;
-    attempt.status = reason ? 'blocked' : 'graded';
-    if (reason) attempt.violationReason = reason;
+    attempt.status = isViolationBlock ? 'blocked' : 'graded';
+    if (isViolationBlock) {
+      attempt.violationReason = normalizedReason;
+    } else {
+      attempt.violationReason = undefined;
+    }
     attempt.isAutoSubmit = isAutoSubmit;
     attempt.submittedAt = new Date();
     attempt.gradedAt = new Date();
@@ -383,9 +394,9 @@ router.post('/submit', async (req, res) => {
 
     res.json({
       success: true,
-      message: reason ? 'Examination locked due to security strikes' : 'Examination submitted successfully',
-      isBlocked: !!reason,
-      blockReason: reason,
+      message: isViolationBlock ? 'Examination locked due to security strikes' : 'Examination submitted successfully',
+      isBlocked: isViolationBlock,
+      blockReason: isViolationBlock ? normalizedReason : '',
       results: allowInstantResults ? {
         score: grading.totalMarks,
         totalMarks: grading.totalMarks,
