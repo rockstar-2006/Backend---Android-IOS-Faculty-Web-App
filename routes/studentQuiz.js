@@ -85,12 +85,15 @@ router.get('/attempt/:token', async (req, res) => {
           title: quiz.title,
           description: quiz.description,
           duration: quiz.duration,
+          timerMode: quiz.timerMode || 'overall',
+          perQuestionDuration: quiz.perQuestionDuration || 60,
           questions: quiz.questions.map(q => ({
             id: q.id,
             type: q.type,
             question: q.question,
             options: q.options,
-            imageUrl: q.imageUrl || ''
+            imageUrl: q.imageUrl || '',
+            timeLimit: q.timeLimit || null
             // Don't send answers or explanations
           }))
         },
@@ -144,6 +147,8 @@ router.get('/attempt/:token', async (req, res) => {
         title: quiz.title,
         description: quiz.description,
         duration: quiz.duration,
+        timerMode: quiz.timerMode || 'overall',
+        perQuestionDuration: quiz.perQuestionDuration || 60,
         numQuestions: quiz.questions.length
       },
       email: email,
@@ -248,11 +253,14 @@ router.post('/attempt/start', async (req, res) => {
         title: quiz.title,
         description: quiz.description,
         duration: quiz.duration,
+        timerMode: quiz.timerMode || 'overall',
+        perQuestionDuration: quiz.perQuestionDuration || 60,
         questions: quiz.questions.map(q => ({
           id: q.id,
           type: q.type,
           question: q.question,
-          options: q.options
+          options: q.options,
+          timeLimit: q.timeLimit || null
         }))
       }
     });

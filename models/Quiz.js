@@ -38,6 +38,10 @@ const questionSchema = new mongoose.Schema({
     type: String,
     trim: true,
     default: ''
+  },
+  timeLimit: {
+    type: Number,
+    default: null
   }
 }, { strict: false });
 
@@ -66,6 +70,16 @@ const quizSchema = new mongoose.Schema({
     type: Number,
     default: 30,
     min: 1
+  },
+  timerMode: {
+    type: String,
+    enum: ['overall', 'per-question'],
+    default: 'overall'
+  },
+  perQuestionDuration: {
+    type: Number,
+    default: 60,
+    min: 5
   },
   difficulty: {
     type: String,

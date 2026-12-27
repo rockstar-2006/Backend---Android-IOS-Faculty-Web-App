@@ -107,6 +107,8 @@ router.get('/:quizId/info', async (req, res) => {
         title: quiz.title,
         description: quiz.description,
         duration: quiz.duration || 30,
+        timerMode: quiz.timerMode || 'overall',
+        perQuestionDuration: quiz.perQuestionDuration || 60,
         numQuestions: quiz.questions?.length || 0,
         totalMarks: quiz.totalMarks || (quiz.questions?.length || 0),
         difficulty: quiz.difficulty || 'medium',
@@ -238,7 +240,8 @@ router.post('/:quizId/start', async (req, res) => {
       options: (q.options || []).map(o => typeof o === 'object' && o !== null ? (o.text || '') : String(o)),
       marks: q.marks || 1,
       imageUrl: q.imageUrl || '',
-      difficulty: q.difficulty || 'medium'
+      difficulty: q.difficulty || 'medium',
+      timeLimit: q.timeLimit || null
     }));
 
     res.json({
@@ -246,6 +249,8 @@ router.post('/:quizId/start', async (req, res) => {
       attemptId: attempt._id,
       token: uniqueToken,
       duration: quiz.duration || 30,
+      timerMode: quiz.timerMode || 'overall',
+      perQuestionDuration: quiz.perQuestionDuration || 60,
       totalQuestions: sanitizedQuestions.length,
       questions: sanitizedQuestions
     });

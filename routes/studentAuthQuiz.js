@@ -164,11 +164,14 @@ router.get('/quiz/:quizId', verifyStudentToken, async (req, res) => {
           options: q.options || [],
           marks: q.marks || 1,
           difficulty: q.difficulty,
-          imageUrl: q.imageUrl || ''
+          imageUrl: q.imageUrl || '',
+          timeLimit: q.timeLimit || null
         })),
         numQuestions: quiz.numQuestions,
         totalMarks: quiz.totalMarks,
         duration: quiz.duration,
+        timerMode: quiz.timerMode || 'overall',
+        perQuestionDuration: quiz.perQuestionDuration || 60,
         difficulty: quiz.difficulty,
         questionType: quiz.questionType,
         createdAt: quiz.createdAt,

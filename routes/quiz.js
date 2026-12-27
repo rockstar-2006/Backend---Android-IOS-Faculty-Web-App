@@ -92,6 +92,8 @@ router.post('/save', express.json({ limit: '50mb' }), express.urlencoded({ limit
       description,
       questions,
       duration,
+      timerMode,
+      perQuestionDuration,
       difficulty,
       questionType,
       isScheduled,
@@ -179,6 +181,8 @@ router.post('/save', express.json({ limit: '50mb' }), express.urlencoded({ limit
       shortCode: req.body.shortCode || generateShortCode(),
       isPublicLinkEnabled: req.body.isPublicLinkEnabled !== false,
       publicRegistrationConfig: req.body.publicRegistrationConfig || {},
+      timerMode: timerMode === 'per-question' ? 'per-question' : 'overall',
+      perQuestionDuration: Number(perQuestionDuration) >= 5 ? Number(perQuestionDuration) : 60,
       timezone: timezone || 'Asia/Kolkata'
     };
 
@@ -361,6 +365,8 @@ router.put('/:id', express.json({ limit: '50mb' }), express.urlencoded({ limit: 
       description,
       questions,
       duration,
+      timerMode,
+      perQuestionDuration,
       difficulty,
       questionType,
       isScheduled,
@@ -394,6 +400,12 @@ router.put('/:id', express.json({ limit: '50mb' }), express.urlencoded({ limit: 
     }
     if (publicRegistrationConfig) {
       updateData.publicRegistrationConfig = publicRegistrationConfig;
+    }
+    if (timerMode === 'overall' || timerMode === 'per-question') {
+      updateData.timerMode = timerMode;
+    }
+    if (typeof perQuestionDuration !== 'undefined' && Number(perQuestionDuration) >= 5) {
+      updateData.perQuestionDuration = Number(perQuestionDuration);
     }
 
     // If updating questions, validate and process them
@@ -451,11 +463,13 @@ router.put('/:id', express.json({ limit: '50mb' }), express.urlencoded({ limit: 
 // Configure public registration form & timer
 router.put('/:id/public-config', protect, async (req, res) => {
   try {
-    const { isPublicLinkEnabled, publicRegistrationConfig, duration } = req.body;
+    const { isPublicLinkEnabled, publicRegistrationConfig, duration, timerMode, perQuestionDuration } = req.body;
     const update = {};
     if (typeof isPublicLinkEnabled !== 'undefined') update.isPublicLinkEnabled = isPublicLinkEnabled;
     if (publicRegistrationConfig) update.publicRegistrationConfig = publicRegistrationConfig;
     if (typeof duration !== 'undefined' && Number(duration) > 0) update.duration = Number(duration);
+    if (timerMode === 'overall' || timerMode === 'per-question') update.timerMode = timerMode;
+    if (typeof perQuestionDuration !== 'undefined' && Number(perQuestionDuration) >= 5) update.perQuestionDuration = Number(perQuestionDuration);
 
     const quiz = await Quiz.findOneAndUpdate(
       { _id: req.params.id, userId: req.user._id },
@@ -474,7 +488,9 @@ router.put('/:id/public-config', protect, async (req, res) => {
       message: 'Public registration form & timer settings updated successfully',
       isPublicLinkEnabled: quiz.isPublicLinkEnabled,
       publicRegistrationConfig: quiz.publicRegistrationConfig,
-      duration: quiz.duration
+      duration: quiz.duration,
+      timerMode: quiz.timerMode || 'overall',
+      perQuestionDuration: quiz.perQuestionDuration || 60
     });
   } catch (error) {
     console.error('Error updating public config:', error);
