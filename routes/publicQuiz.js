@@ -99,6 +99,13 @@ router.get('/:quizId/info', async (req, res) => {
 
     const config = Object.assign({}, defaultConfig, quiz.publicRegistrationConfig || {});
 
+    const defaultPerQuestion = Number(quiz.perQuestionDuration || 60);
+    const hasCustomQuestionTimers = (quiz.questions || []).some(q => q.timeLimit && Number(q.timeLimit) > 0);
+    const totalQuestionTimerSeconds = (quiz.questions || []).reduce(
+      (sum, q) => sum + (q.timeLimit && Number(q.timeLimit) > 0 ? Math.max(5, Number(q.timeLimit)) : defaultPerQuestion),
+      0
+    );
+
     res.json({
       success: true,
       quiz: {
@@ -108,7 +115,9 @@ router.get('/:quizId/info', async (req, res) => {
         description: quiz.description,
         duration: quiz.duration || 30,
         timerMode: quiz.timerMode || 'overall',
-        perQuestionDuration: quiz.perQuestionDuration || 60,
+        perQuestionDuration: defaultPerQuestion,
+        hasCustomQuestionTimers,
+        totalQuestionTimerSeconds,
         numQuestions: quiz.questions?.length || 0,
         totalMarks: quiz.totalMarks || (quiz.questions?.length || 0),
         difficulty: quiz.difficulty || 'medium',

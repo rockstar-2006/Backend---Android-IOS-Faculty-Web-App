@@ -218,12 +218,15 @@ router.post('/attempt/start', async (req, res) => {
           title: quiz.title,
           description: quiz.description,
           duration: quiz.duration,
+          timerMode: quiz.timerMode || 'overall',
+          perQuestionDuration: quiz.perQuestionDuration || 60,
           questions: quiz.questions.map(q => ({
             id: q.id,
             type: q.type,
             question: q.question,
             options: q.options,
-            imageUrl: q.imageUrl || ''
+            imageUrl: q.imageUrl || '',
+            timeLimit: q.timeLimit || null
           }))
         }
       });

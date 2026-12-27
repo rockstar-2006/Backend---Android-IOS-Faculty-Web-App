@@ -15,7 +15,11 @@ const questionSchema = new mongoose.Schema({
   explanation: String,
   imageUrl: String,
   marks: Number,
-  difficulty: String
+  difficulty: String,
+  timeLimit: {
+    type: Number,
+    default: null
+  }
 }, { _id: false, strict: false });
 
 const bookmarkSchema = new mongoose.Schema({
@@ -47,7 +51,11 @@ const bookmarkSchema = new mongoose.Schema({
     explanation: String,
     imageUrl: String,
     marks: Number,
-    difficulty: String
+    difficulty: String,
+    timeLimit: {
+      type: Number,
+      default: null
+    }
   },
   // For full quiz bookmarks
   quiz: {
@@ -57,6 +65,8 @@ const bookmarkSchema = new mongoose.Schema({
     numQuestions: Number,
     questionType: String,
     duration: Number,
+    timerMode: String,
+    perQuestionDuration: Number,
     difficulty: String
   },
   createdAt: {

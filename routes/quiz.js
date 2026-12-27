@@ -17,6 +17,13 @@ function generateShortCode() {
   return code;
 }
 
+function normalizeQuestionTimeLimit(value) {
+  if (value === undefined || value === null || String(value).trim() === '') return null;
+  const parsed = Math.round(Number(value));
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return Math.max(5, parsed);
+}
+
 // Get all quizzes with attempt statistics
 router.get('/results/all', protect, async (req, res) => {
   try {
@@ -153,7 +160,8 @@ router.post('/save', express.json({ limit: '50mb' }), express.urlencoded({ limit
         marks: Number(q.marks) || 1,
         type: qType,
         difficulty: q.difficulty || 'medium',
-        imageUrl: q.imageUrl || ''
+        imageUrl: q.imageUrl || '',
+        timeLimit: normalizeQuestionTimeLimit(q.timeLimit)
       });
     }
 
@@ -161,13 +169,14 @@ router.post('/save', express.json({ limit: '50mb' }), express.urlencoded({ limit
     const totalMarks = validatedQuestions.reduce((sum, q) => sum + (q.marks || 1), 0);
 
     // Create quiz object
+    const safeDuration = Math.max(1, parseInt(duration) || 30);
     const quizData = {
       title: title.trim(),
       description: (description || `Quiz with ${validatedQuestions.length} questions`).trim(),
       questions: validatedQuestions,
       numQuestions: validatedQuestions.length,
       totalMarks: totalMarks,
-      duration: duration || 30,
+      duration: safeDuration,
       difficulty: difficulty || 'medium',
       questionType: questionType || 'mcq',
       userId: req.user._id,
@@ -238,6 +247,8 @@ router.post('/save', express.json({ limit: '50mb' }), express.urlencoded({ limit
             numQuestions: validatedQuestions.length,
             questionType: quizData.questionType,
             duration: quizData.duration,
+            timerMode: quizData.timerMode,
+            perQuestionDuration: quizData.perQuestionDuration,
             difficulty: quizData.difficulty
           }
         });
@@ -310,7 +321,8 @@ router.post('/:id/bookmark', protect, async (req, res) => {
             explanation: q.explanation || '',
             imageUrl: q.imageUrl || '',
             marks: q.marks || 1,
-            difficulty: q.difficulty || 'medium'
+            difficulty: q.difficulty || 'medium',
+            timeLimit: normalizeQuestionTimeLimit(q.timeLimit)
           }
         });
         questionsAdded++;
@@ -336,6 +348,8 @@ router.post('/:id/bookmark', protect, async (req, res) => {
           numQuestions: questions.length,
           questionType: quiz.questionType || 'mcq',
           duration: quiz.duration || 30,
+          timerMode: quiz.timerMode || 'overall',
+          perQuestionDuration: quiz.perQuestionDuration || 60,
           difficulty: quiz.difficulty || 'medium'
         }
       });
@@ -383,7 +397,6 @@ router.put('/:id', express.json({ limit: '50mb' }), express.urlencoded({ limit: 
     const updateData = {
       title,
       description,
-      duration,
       difficulty,
       questionType,
       isScheduled,
@@ -394,6 +407,10 @@ router.put('/:id', express.json({ limit: '50mb' }), express.urlencoded({ limit: 
       timezone,
       updatedAt: Date.now()
     };
+
+    if (typeof duration !== 'undefined') {
+      updateData.duration = Math.max(1, parseInt(duration) || 30);
+    }
 
     if (typeof isPublicLinkEnabled !== 'undefined') {
       updateData.isPublicLinkEnabled = isPublicLinkEnabled;
@@ -418,7 +435,8 @@ router.put('/:id', express.json({ limit: '50mb' }), express.urlencoded({ limit: 
         marks: q.marks || 1,
         type: q.type || 'mcq',
         difficulty: q.difficulty || 'medium',
-        imageUrl: q.imageUrl || ''
+        imageUrl: q.imageUrl || '',
+        timeLimit: normalizeQuestionTimeLimit(q.timeLimit)
       }));
 
       // Calculate total marks
