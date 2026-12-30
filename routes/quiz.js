@@ -927,4 +927,60 @@ router.post('/:id/attempt/:attemptId/reset', protect, async (req, res) => {
   }
 });
 
+// 🧮 Re-grade all 'started' / 'in-progress' attempts that have saved answers
+router.post('/:id/regrade-started', protect, async (req, res) => {
+  try {
+    const QuizAttempt = require('../models/QuizAttempt');
+    const gradingService = require('../services/gradingService');
+    const { id: quizId } = req.params;
+
+    const quiz = await Quiz.findOne({ _id: quizId, userId: req.user._id });
+    if (!quiz) {
+      return res.status(404).json({ success: false, message: 'Quiz not found or unauthorized' });
+    }
+
+    const pendingAttempts = await QuizAttempt.find({
+      quizId: quiz._id,
+      teacherId: req.user._id,
+      status: { $in: ['started', 'in-progress'] }
+    });
+
+    let gradedCount = 0;
+    for (const attempt of pendingAttempts) {
+      const savedList = Array.isArray(attempt.answers) ? attempt.answers : [];
+      const hasAnyAnswer = savedList.some(a => String(a?.studentAnswer || '').trim() !== '');
+      if (!hasAnyAnswer) continue;
+
+      const ansArray = (quiz.questions || []).map((_, idx) => savedList[idx]?.studentAnswer || '');
+      const grading = await gradingService.gradeQuizAttempt(quiz.questions || [], ansArray);
+
+      attempt.answers = grading.gradedAnswers;
+      attempt.totalMarks = grading.totalMarks;
+      attempt.maxMarks = grading.maxMarks;
+      attempt.percentage = grading.percentage;
+      attempt.status = 'graded';
+      attempt.gradedAt = new Date();
+      if (!attempt.submittedAt) attempt.submittedAt = new Date();
+      await attempt.save();
+      gradedCount++;
+    }
+
+    quizCache.del(quizId);
+
+    res.json({
+      success: true,
+      gradedCount,
+      message: gradedCount > 0
+        ? `Successfully calculated marks for ${gradedCount} student(s)!`
+        : 'No pending attempts with saved answers found.'
+    });
+  } catch (error) {
+    console.error('Error regrading started attempts:', error);
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to calculate pending marks'
+    });
+  }
+});
+
 module.exports = router;
