@@ -27,7 +27,6 @@ async function findQuizByIdOrCode(identifier) {
 
 /**
  * 🌐 1. Fetch Public Quiz Information & Registration Form Config
- * Students land on this endpoint to load the exam header and registration fields.
  * Security: NEVER returns questions, answers, or explanations.
  */
 router.get('/:quizId/info', async (req, res) => {
@@ -43,13 +42,11 @@ router.get('/:quizId/info', async (req, res) => {
       return res.status(404).json({ success: false, message: 'Assessment quiz not found' });
     }
 
-    // Ensure shortCode exists
     if (!quiz.shortCode) {
       quiz.shortCode = generateShortCode();
       await quiz.save().catch(() => {});
     }
 
-    // Check if public access is enabled by faculty
     if (quiz.isPublicLinkEnabled === false) {
       return res.status(403).json({
         success: false,
@@ -57,7 +54,6 @@ router.get('/:quizId/info', async (req, res) => {
       });
     }
 
-    // Check schedule constraints
     if (typeof quiz.isAccessible === 'function') {
       const access = quiz.isAccessible();
       if (!access.accessible) {
@@ -68,7 +64,6 @@ router.get('/:quizId/info', async (req, res) => {
       }
     }
 
-    // Default configuration for student registration fields
     const defaultConfig = {
       requireName: true,
       nameLabel: 'Full Name',
@@ -99,13 +94,6 @@ router.get('/:quizId/info', async (req, res) => {
 
     const config = Object.assign({}, defaultConfig, quiz.publicRegistrationConfig || {});
 
-    const defaultPerQuestion = Number(quiz.perQuestionDuration || 60);
-    const hasCustomQuestionTimers = (quiz.questions || []).some(q => q.timeLimit && Number(q.timeLimit) > 0);
-    const totalQuestionTimerSeconds = (quiz.questions || []).reduce(
-      (sum, q) => sum + (q.timeLimit && Number(q.timeLimit) > 0 ? Math.max(5, Number(q.timeLimit)) : defaultPerQuestion),
-      0
-    );
-
     res.json({
       success: true,
       quiz: {
@@ -115,9 +103,7 @@ router.get('/:quizId/info', async (req, res) => {
         description: quiz.description,
         duration: quiz.duration || 30,
         timerMode: quiz.timerMode || 'overall',
-        perQuestionDuration: defaultPerQuestion,
-        hasCustomQuestionTimers,
-        totalQuestionTimerSeconds,
+        perQuestionDuration: quiz.perQuestionDuration || 60,
         numQuestions: quiz.questions?.length || 0,
         totalMarks: quiz.totalMarks || (quiz.questions?.length || 0),
         difficulty: quiz.difficulty || 'medium',
@@ -137,8 +123,9 @@ router.get('/:quizId/info', async (req, res) => {
 
 /**
  * 🔒 2. Start Public Quiz Attempt
- * Validates student entry details, creates QuizAttempt, activates lockdown session.
- * Dispatches questions WITHOUT answers.
+ * Prevents duplicate candidate attempts:
+ * - Blocks if already submitted/graded/blocked (until faculty clicks Reset / Allow Retake)
+ * - Resumes if an active 'started'/'in-progress' attempt already exists for the same Roll No / Name
  */
 router.post('/:quizId/start', async (req, res) => {
   try {
@@ -169,7 +156,6 @@ router.post('/:quizId/start', async (req, res) => {
 
     const config = quiz.publicRegistrationConfig || {};
 
-    // Validate student details
     if (config.requireName !== false && (!studentName || !studentName.trim())) {
       return res.status(400).json({ success: false, message: 'Student Name is required' });
     }
@@ -191,57 +177,34 @@ router.post('/:quizId/start', async (req, res) => {
 
     const cleanRollNo = (studentRollNo || '').trim().toUpperCase();
     const cleanName = (studentName || 'Student').trim();
+    const cleanEmail = (studentEmail || '').trim().toLowerCase();
 
-    // Check if duplicate submission prevention: Check if already submitted with this Roll Number
+    // Build identity filter to prevent duplicate candidate records
+    const identityFilter = [];
     if (cleanRollNo) {
-      const existingSubmitted = await QuizAttempt.findOne({
-        quizId: quiz._id,
-        $or: [
-          { studentRollNo: cleanRollNo },
-          { studentUSN: cleanRollNo }
-        ],
-        status: { $in: ['submitted', 'graded', 'blocked'] }
-      });
-
-      if (existingSubmitted) {
-        return res.status(400).json({
-          success: false,
-          alreadySubmitted: true,
-          message: `An examination submission already exists for Roll Number / USN: ${cleanRollNo}. Multiple attempts are prohibited.`
-        });
-      }
+      identityFilter.push({ studentRollNo: cleanRollNo }, { studentUSN: cleanRollNo });
+    } else if (cleanEmail) {
+      identityFilter.push({ studentEmail: cleanEmail });
+    } else if (cleanName) {
+      identityFilter.push({ studentName: new RegExp(`^${cleanName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') });
     }
 
-    // Fallback email representation if student has no email
-    const fallbackEmail = studentEmail && studentEmail.trim()
-      ? studentEmail.trim().toLowerCase()
-      : `${cleanRollNo || cleanName.replace(/[^a-zA-Z0-9]/g, '').toLowerCase()}_${Date.now()}@public.quiz`;
+    let existingAttempt = null;
+    if (identityFilter.length > 0) {
+      existingAttempt = await QuizAttempt.findOne({
+        quizId: quiz._id,
+        $or: identityFilter
+      }).sort('-createdAt');
+    }
 
-    // Generate unique exam attempt session
-    const uniqueToken = crypto.randomBytes(16).toString('hex');
+    if (existingAttempt && ['submitted', 'graded', 'blocked'].includes(existingAttempt.status)) {
+      return res.status(400).json({
+        success: false,
+        alreadySubmitted: true,
+        message: `An examination attempt already exists for ${cleanRollNo || cleanName}. Multiple attempts are prohibited unless your instructor resets your attempt.`
+      });
+    }
 
-    const attempt = await QuizAttempt.create({
-      quizId: quiz._id,
-      teacherId: quiz.userId,
-      studentName: cleanName,
-      studentUSN: cleanRollNo,
-      studentRollNo: cleanRollNo,
-      academicLevel: (academicLevel || '').trim(),
-      studentBranch: (studentBranch || '').trim(),
-      studentSection: (studentSection || '').trim().toUpperCase(),
-      studentEmail: fallbackEmail,
-      studentPhone: (studentPhone || '').trim(),
-      isPublicAttempt: true,
-      customFieldsData: customFieldsData || {},
-      uniqueToken: uniqueToken,
-      duration: quiz.duration || 30,
-      status: 'started',
-      startedAt: new Date(),
-      maxMarks: quiz.totalMarks || (quiz.questions?.length || 0),
-      answers: []
-    });
-
-    // Sanitize questions for student: NEVER expose answers or explanations!
     const sanitizedQuestions = (quiz.questions || []).map((q, idx) => ({
       id: q.id || q._id?.toString() || `q_${idx}`,
       type: q.type || 'mcq',
@@ -253,15 +216,59 @@ router.post('/:quizId/start', async (req, res) => {
       timeLimit: q.timeLimit || null
     }));
 
+    let attempt = existingAttempt;
+    let savedAnswers = [];
+
+    if (attempt && ['started', 'in-progress'].includes(attempt.status)) {
+      // Resume existing active attempt instead of creating a duplicate candidate
+      attempt.studentName = cleanName;
+      if (academicLevel) attempt.academicLevel = academicLevel.trim();
+      if (studentBranch) attempt.studentBranch = studentBranch.trim();
+      if (studentSection) attempt.studentSection = studentSection.trim().toUpperCase();
+      await attempt.save();
+
+      if (Array.isArray(attempt.answers) && attempt.answers.length > 0) {
+        savedAnswers = sanitizedQuestions.map((_, idx) => attempt.answers[idx]?.studentAnswer || '');
+      }
+    } else {
+      const fallbackEmail = cleanEmail
+        ? cleanEmail
+        : `${cleanRollNo || cleanName.replace(/[^a-zA-Z0-9]/g, '').toLowerCase()}_${Date.now()}@public.quiz`;
+
+      const uniqueToken = crypto.randomBytes(16).toString('hex');
+
+      attempt = await QuizAttempt.create({
+        quizId: quiz._id,
+        teacherId: quiz.userId,
+        studentName: cleanName,
+        studentUSN: cleanRollNo,
+        studentRollNo: cleanRollNo,
+        academicLevel: (academicLevel || '').trim(),
+        studentBranch: (studentBranch || '').trim(),
+        studentSection: (studentSection || '').trim().toUpperCase(),
+        studentEmail: fallbackEmail,
+        studentPhone: (studentPhone || '').trim(),
+        isPublicAttempt: true,
+        customFieldsData: customFieldsData || {},
+        uniqueToken: uniqueToken,
+        duration: quiz.duration || 30,
+        status: 'started',
+        startedAt: new Date(),
+        maxMarks: quiz.totalMarks || (quiz.questions?.length || 0),
+        answers: []
+      });
+    }
+
     res.json({
       success: true,
       attemptId: attempt._id,
-      token: uniqueToken,
+      token: attempt.uniqueToken,
       duration: quiz.duration || 30,
       timerMode: quiz.timerMode || 'overall',
       perQuestionDuration: quiz.perQuestionDuration || 60,
       totalQuestions: sanitizedQuestions.length,
-      questions: sanitizedQuestions
+      questions: sanitizedQuestions,
+      savedAnswers
     });
   } catch (error) {
     console.error('Error starting public quiz attempt:', error);
@@ -280,11 +287,10 @@ router.post('/save-progress', async (req, res) => {
     }
 
     const attempt = await QuizAttempt.findById(attemptId);
-    if (!attempt || attempt.status !== 'started') {
+    if (!attempt || !['started', 'in-progress'].includes(attempt.status)) {
       return res.status(200).json({ success: false, message: 'Attempt no longer active' });
     }
 
-    // Store in-progress answers array safely
     attempt.answers = answers.map((ans, idx) => ({
       questionId: `q_${idx}`,
       studentAnswer: String(ans || '')
@@ -299,74 +305,56 @@ router.post('/save-progress', async (req, res) => {
 });
 
 /**
- * 🚨 4. Log Proctoring Violation (Split Screen, Tab Switch, Blur, DevTools)
+ * 🚨 4. Log Proctoring Violation
  */
 router.post('/log-violation', async (req, res) => {
   try {
-    const { attemptId, violationType = 'focus-loss', reason = 'Focus lost to external app' } = req.body;
-
+    const { attemptId, violationType = 'focus-loss', reason = 'Proctoring violation detected' } = req.body;
     if (!attemptId) {
-      return res.status(400).json({ success: false, message: 'Attempt ID required' });
+      return res.status(400).json({ success: false, message: 'attemptId is required' });
     }
 
     const attempt = await QuizAttempt.findById(attemptId);
-    if (!attempt || attempt.status !== 'started') {
-      return res.status(200).json({ success: false, message: 'Attempt not active' });
+    if (!attempt) {
+      return res.status(404).json({ success: false, message: 'Attempt not found' });
     }
 
-    attempt.violations = attempt.violations || [];
     attempt.violations.push({
-      violationType: violationType,
-      reason: reason,
+      violationType,
+      reason,
       timestamp: new Date(),
-      severity: attempt.violationCount >= 2 ? 'critical' : 'warning'
+      severity: (attempt.violationCount || 0) >= 2 ? 'critical' : 'warning'
     });
-
     attempt.violationCount = (attempt.violationCount || 0) + 1;
     attempt.lastViolationAt = new Date();
-    attempt.violationReason = reason;
 
-    let isBlocked = false;
-    if (attempt.violationCount >= 3) {
+    const blocked = attempt.violationCount >= 3;
+    if (blocked) {
       attempt.status = 'blocked';
-      isBlocked = true;
+      attempt.violationReason = reason;
     }
 
     await attempt.save();
-
-    res.json({
-      success: true,
-      violationCount: attempt.violationCount,
-      blocked: isBlocked,
-      message: isBlocked ? 'Maximum security strikes reached' : 'Security violation recorded'
-    });
+    res.json({ success: true, violationCount: attempt.violationCount, blocked });
   } catch (error) {
     console.error('Error logging public quiz violation:', error);
-    res.status(500).json({ success: false, message: 'Violation logging failed' });
+    res.status(500).json({ success: false, message: 'Failed to log violation' });
   }
 });
 
 /**
- * 🏁 5. Submit Public Quiz Answers & Grade Attempt
+ * ✅ 5. Submit & Grade Public Quiz Attempt
  */
 router.post('/submit', async (req, res) => {
   try {
     const { attemptId, answers, isAutoSubmit = false, reason = '' } = req.body;
-
-    if (!attemptId || !Array.isArray(answers)) {
-      return res.status(400).json({ success: false, message: 'Attempt ID and answers are required' });
+    if (!attemptId) {
+      return res.status(400).json({ success: false, message: 'attemptId is required' });
     }
 
     const attempt = await QuizAttempt.findById(attemptId).populate('quizId');
     if (!attempt) {
-      return res.status(404).json({ success: false, message: 'Examination session not found' });
-    }
-
-    if (attempt.status !== 'started' && attempt.status !== 'in-progress') {
-      return res.status(400).json({
-        success: false,
-        message: 'This examination session has already been completed or terminated'
-      });
+      return res.status(404).json({ success: false, message: 'Examination attempt not found' });
     }
 
     const quiz = attempt.quizId;
@@ -374,10 +362,53 @@ router.post('/submit', async (req, res) => {
       return res.status(404).json({ success: false, message: 'Associated quiz could not be resolved' });
     }
 
-    // Grade the quiz attempt using gradingService
+    const allowInstantResults = quiz.publicRegistrationConfig?.allowInstantResults !== false;
+
+    // Idempotent return if already graded/submitted
+    if (['submitted', 'graded'].includes(attempt.status)) {
+      return res.json({
+        success: true,
+        message: 'Examination already submitted',
+        isBlocked: false,
+        results: allowInstantResults ? {
+          score: attempt.totalMarks,
+          totalMarks: attempt.totalMarks,
+          maxMarks: attempt.maxMarks,
+          percentage: attempt.percentage,
+          passingGrade: quiz.passingGrade || 40,
+          passed: (attempt.percentage || 0) >= (quiz.passingGrade || 40),
+          timeSpent: attempt.timeSpent,
+          studentName: attempt.studentName,
+          studentRollNo: attempt.studentRollNo,
+          academicLevel: attempt.academicLevel,
+          detailedResults: (attempt.answers || []).map(a => ({
+            question: a.question,
+            type: a.type,
+            options: a.options || [],
+            studentAnswer: a.studentAnswer || '',
+            correctAnswer: a.correctAnswer || '',
+            isCorrect: Boolean(a.isCorrect),
+            marks: a.marks || 0,
+            explanation: a.explanation || ''
+          }))
+        } : {
+          message: 'Your answers have been recorded. Grades will be released by your instructor.',
+          studentName: attempt.studentName,
+          submittedAt: attempt.submittedAt
+        }
+      });
+    }
+
+    // Use provided answers or fall back to auto-saved answers if empty
+    let finalAnswers = Array.isArray(answers) ? answers : [];
+    const hasAnyProvided = finalAnswers.some(a => String(a || '').trim() !== '');
+    if (!hasAnyProvided && Array.isArray(attempt.answers) && attempt.answers.length > 0) {
+      finalAnswers = attempt.answers.map(a => a.studentAnswer || '');
+    }
+
     const grading = await gradingService.gradeQuizAttempt(
       quiz.questions || [],
-      answers
+      finalAnswers
     );
 
     const normalizedReason = typeof reason === 'string' ? reason.trim() : '';
@@ -392,19 +423,13 @@ router.post('/submit', async (req, res) => {
     attempt.maxMarks = grading.maxMarks;
     attempt.percentage = grading.percentage;
     attempt.status = isViolationBlock ? 'blocked' : 'graded';
-    if (isViolationBlock) {
-      attempt.violationReason = normalizedReason;
-    } else {
-      attempt.violationReason = undefined;
-    }
+    attempt.violationReason = isViolationBlock ? normalizedReason : undefined;
     attempt.isAutoSubmit = isAutoSubmit;
     attempt.submittedAt = new Date();
     attempt.gradedAt = new Date();
     attempt.timeSpent = Math.floor((new Date() - attempt.startedAt) / 1000);
 
     await attempt.save();
-
-    const allowInstantResults = quiz.publicRegistrationConfig?.allowInstantResults !== false;
 
     res.json({
       success: true,
@@ -421,7 +446,17 @@ router.post('/submit', async (req, res) => {
         timeSpent: attempt.timeSpent,
         studentName: attempt.studentName,
         studentRollNo: attempt.studentRollNo,
-        academicLevel: attempt.academicLevel
+        academicLevel: attempt.academicLevel,
+        detailedResults: grading.gradedAnswers.map(a => ({
+          question: a.question,
+          type: a.type,
+          options: a.options || [],
+          studentAnswer: a.studentAnswer || '',
+          correctAnswer: a.correctAnswer || '',
+          isCorrect: Boolean(a.isCorrect),
+          marks: a.marks || 0,
+          explanation: a.explanation || ''
+        }))
       } : {
         message: 'Your answers have been recorded. Grades will be released by your instructor.',
         studentName: attempt.studentName,

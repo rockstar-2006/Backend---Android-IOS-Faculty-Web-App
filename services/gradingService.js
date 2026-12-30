@@ -10,72 +10,78 @@ class GradingService {
   }
 
   async gradeQuizAttempt(questions, studentAnswers) {
-    if (!this.genAI) {
-      throw new Error('Gemini API not configured');
-    }
-
     const gradedAnswers = [];
     let totalMarks = 0;
-    const maxMarks = questions.length;
+    const maxMarks = questions.reduce((sum, q) => sum + (Number(q.marks) || 1), 0);
 
     for (let i = 0; i < questions.length; i++) {
       const question = questions[i];
-      const studentAnswer = studentAnswers[i];
+      const studentAnswer = Array.isArray(studentAnswers) ? studentAnswers[i] : '';
+      const expectedAnswer = question.answer || question.correctAnswer || '';
+      const qMarks = Number(question.marks) || 1;
+      const qType = String(
+        question.type || (Array.isArray(question.options) && question.options.length > 0 ? 'mcq' : 'short-answer')
+      ).toLowerCase();
 
       const gradedAnswer = {
-        questionId: question.id,
+        questionId: question.id || question._id?.toString() || `q_${i}`,
         question: question.question,
-        type: question.type,
+        type: qType === 'short-answer' ? 'short-answer' : 'mcq',
         options: question.options || [],
-        studentAnswer: studentAnswer,
-        correctAnswer: question.answer,
+        studentAnswer: studentAnswer || '',
+        correctAnswer: expectedAnswer,
         explanation: question.explanation || '',
         imageUrl: question.imageUrl || ''
       };
 
-      if (question.type === 'mcq') {
-        const studentAns = this.normalizeMCQAnswer(studentAnswer);
-        const correctAns = this.normalizeMCQAnswer(question.answer);
-
-        let isCorrect = studentAns === correctAns;
-
-        // If not a direct match, check if student provided the full text and answer is a letter, or vice versa
-        if (!isCorrect && question.options && question.options.length > 0) {
-          const letterToIndex = { 'A': 0, 'B': 1, 'C': 2, 'D': 3 };
-
-          // Case 1: Answer is a letter (A, B, C, D), Student provided full text
-          if (letterToIndex[correctAns] !== undefined) {
-            const correctText = this.normalizeMCQAnswer(question.options[letterToIndex[correctAns]]);
-            if (studentAns === correctText) isCorrect = true;
-          }
-
-          // Case 2: Answer is full text, Student provided a letter (A, B, C, D)
-          if (!isCorrect && letterToIndex[studentAns] !== undefined) {
-            const studentProvidedText = this.normalizeMCQAnswer(question.options[letterToIndex[studentAns]]);
-            if (studentProvidedText === correctAns) isCorrect = true;
-          }
-        }
-
+      if (qType === 'mcq' || qType === 'truefalse' || qType === 'true-false' || qType === 'multiple-choice') {
+        const isCorrect = this.isMCQAnswerCorrect(studentAnswer, expectedAnswer, question.options || []);
         gradedAnswer.isCorrect = isCorrect;
-        gradedAnswer.marks = isCorrect ? (question.marks || 1) : 0;
+        gradedAnswer.marks = isCorrect ? qMarks : 0;
         totalMarks += gradedAnswer.marks;
-      } else if (question.type === 'short-answer') {
-        // Use Gemini to grade short answers
-        try {
-          const grading = await this.gradeShortAnswer(
-            question.question,
-            question.answer,
-            studentAnswer
-          );
-          gradedAnswer.isCorrect = grading.isCorrect;
-          gradedAnswer.marks = grading.marks;
-          gradedAnswer.explanation = grading.feedback;
+      } else {
+        // Short answer: use Gemini if configured, otherwise fallback similarity
+        if (!this.genAI) {
+          const sClean = String(studentAnswer || '').trim().toLowerCase();
+          const cClean = String(expectedAnswer || '').trim().toLowerCase();
+          if (!sClean) {
+            gradedAnswer.isCorrect = false;
+            gradedAnswer.marks = 0;
+            gradedAnswer.explanation = 'No answer provided.';
+          } else {
+            const similarity = this.calculateSimilarity(cClean, sClean);
+            if (similarity >= 0.7) {
+              gradedAnswer.isCorrect = true;
+              gradedAnswer.marks = qMarks;
+              gradedAnswer.explanation = 'Answer matches expected response.';
+            } else if (similarity >= 0.4) {
+              gradedAnswer.isCorrect = false;
+              gradedAnswer.marks = Math.round((qMarks * 0.5) * 100) / 100;
+              gradedAnswer.explanation = 'Partially correct answer.';
+            } else {
+              gradedAnswer.isCorrect = false;
+              gradedAnswer.marks = 0;
+              gradedAnswer.explanation = 'Answer does not match expected response.';
+            }
+          }
           totalMarks += gradedAnswer.marks;
-        } catch (error) {
-          console.error('Error grading short answer:', error);
-          gradedAnswer.isCorrect = false;
-          gradedAnswer.marks = 0;
-          gradedAnswer.explanation = 'Error in auto-grading. Manual review needed.';
+        } else {
+          try {
+            const grading = await this.gradeShortAnswer(
+              question.question,
+              expectedAnswer,
+              studentAnswer
+            );
+            gradedAnswer.isCorrect = grading.isCorrect;
+            gradedAnswer.marks = grading.marks * qMarks;
+            gradedAnswer.explanation = grading.feedback;
+            totalMarks += gradedAnswer.marks;
+          } catch (error) {
+            console.error('Error grading short answer:', error);
+            gradedAnswer.isCorrect = false;
+            gradedAnswer.marks = 0;
+            gradedAnswer.explanation = 'Error in auto-grading. Manual review needed.';
+          }
         }
       }
 
@@ -90,6 +96,47 @@ class GradingService {
       maxMarks,
       percentage: Math.round(percentage * 100) / 100
     };
+  }
+
+  isMCQAnswerCorrect(studentAnswer, correctAnswer, options = []) {
+    const sRaw = String(studentAnswer || '').trim();
+    const cRaw = String(correctAnswer || '').trim();
+    if (!sRaw || !cRaw) return false;
+
+    const sNorm = sRaw.toUpperCase();
+    const cNorm = cRaw.toUpperCase();
+    if (sNorm === cNorm) return true;
+
+    const stripPrefix = (val) => val.replace(/^[A-D][\)\.\:\-]\s*/i, '').trim().toUpperCase();
+    if (stripPrefix(sNorm) && stripPrefix(sNorm) === stripPrefix(cNorm)) return true;
+
+    const extractLetter = (val) => {
+      const m = val.match(/^(?:OPTION\s*)?([A-D])[\)\.\:\-]?$/i);
+      return m ? m[1].toUpperCase() : null;
+    };
+
+    const sLetter = extractLetter(sNorm);
+    const cLetter = extractLetter(cNorm);
+    const letterToIndex = { A: 0, B: 1, C: 2, D: 3 };
+
+    if (sLetter && cLetter && sLetter === cLetter) return true;
+
+    if (Array.isArray(options) && options.length > 0) {
+      if (cLetter && letterToIndex[cLetter] !== undefined) {
+        const optText = String(options[letterToIndex[cLetter]] || '').trim().toUpperCase();
+        if (optText && (sNorm === optText || stripPrefix(sNorm) === stripPrefix(optText))) {
+          return true;
+        }
+      }
+      if (sLetter && letterToIndex[sLetter] !== undefined) {
+        const optText = String(options[letterToIndex[sLetter]] || '').trim().toUpperCase();
+        if (optText && (cNorm === optText || stripPrefix(cNorm) === stripPrefix(optText))) {
+          return true;
+        }
+      }
+    }
+
+    return false;
   }
 
   async gradeShortAnswer(question, correctAnswer, studentAnswer) {

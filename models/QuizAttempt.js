@@ -6,7 +6,7 @@ const attemptAnswerSchema = new mongoose.Schema({
   question: String,
   type: {
     type: String,
-    enum: ['mcq', 'short-answer']
+    default: 'mcq'
   },
   options: [String],
   studentAnswer: String,

@@ -888,6 +888,27 @@ router.post('/:id/attempt/:attemptId/reset', protect, async (req, res) => {
       });
     }
 
+    // Also clean up any duplicate attempts for this same student on this quiz
+    const dupConditions = [];
+    if (attempt.studentRollNo && attempt.studentRollNo.trim()) {
+      dupConditions.push({ studentRollNo: attempt.studentRollNo.trim() });
+      dupConditions.push({ studentUSN: attempt.studentRollNo.trim().toUpperCase() });
+    }
+    if (attempt.studentUSN && attempt.studentUSN.trim()) {
+      dupConditions.push({ studentUSN: attempt.studentUSN.trim().toUpperCase() });
+      dupConditions.push({ studentRollNo: attempt.studentUSN.trim().toUpperCase() });
+    }
+    if (attempt.studentEmail && attempt.studentEmail.trim() && !attempt.studentEmail.endsWith('@public.quiz')) {
+      dupConditions.push({ studentEmail: attempt.studentEmail.trim().toLowerCase() });
+    }
+    if (dupConditions.length > 0) {
+      await QuizAttempt.deleteMany({
+        quizId: quizId,
+        teacherId: req.user._id,
+        $or: dupConditions
+      });
+    }
+
     // Invalidate quiz RAM cache so fresh start is immediate
     quizCache.del(quizId);
 
