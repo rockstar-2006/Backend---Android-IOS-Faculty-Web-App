@@ -17,17 +17,22 @@ class GradingService {
     for (let i = 0; i < questions.length; i++) {
       const question = questions[i];
       const studentAnswer = Array.isArray(studentAnswers) ? studentAnswers[i] : '';
-      const expectedAnswer = question.answer || question.correctAnswer || '';
+      const rawOptions = Array.isArray(question.options) ? question.options : [];
+      const normalizedOptions = rawOptions.map(o =>
+        typeof o === 'object' && o !== null ? String(o.text || '') : String(o || '')
+      );
+      const correctOptionObj = rawOptions.find(o => o && typeof o === 'object' && o.isCorrect);
+      const expectedAnswer = question.answer || question.correctAnswer || (correctOptionObj ? String(correctOptionObj.text || '') : '');
       const qMarks = Number(question.marks) || 1;
       const qType = String(
-        question.type || (Array.isArray(question.options) && question.options.length > 0 ? 'mcq' : 'short-answer')
+        question.type || (normalizedOptions.length > 0 ? 'mcq' : 'short-answer')
       ).toLowerCase();
 
       const gradedAnswer = {
         questionId: question.id || question._id?.toString() || `q_${i}`,
         question: question.question,
         type: qType === 'short-answer' ? 'short-answer' : 'mcq',
-        options: question.options || [],
+        options: normalizedOptions,
         studentAnswer: studentAnswer || '',
         correctAnswer: expectedAnswer,
         explanation: question.explanation || '',
@@ -35,7 +40,7 @@ class GradingService {
       };
 
       if (qType === 'mcq' || qType === 'truefalse' || qType === 'true-false' || qType === 'multiple-choice') {
-        const isCorrect = this.isMCQAnswerCorrect(studentAnswer, expectedAnswer, question.options || []);
+        const isCorrect = this.isMCQAnswerCorrect(studentAnswer, expectedAnswer, normalizedOptions);
         gradedAnswer.isCorrect = isCorrect;
         gradedAnswer.marks = isCorrect ? qMarks : 0;
         totalMarks += gradedAnswer.marks;

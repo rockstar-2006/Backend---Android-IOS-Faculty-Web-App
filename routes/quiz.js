@@ -927,7 +927,7 @@ router.post('/:id/attempt/:attemptId/reset', protect, async (req, res) => {
   }
 });
 
-// 🧮 Re-grade all 'started' / 'in-progress' attempts that have saved answers
+// 🧮 Re-grade all pending ('started'/'in-progress') AND already-submitted/graded attempts with saved answers
 router.post('/:id/regrade-started', protect, async (req, res) => {
   try {
     const QuizAttempt = require('../models/QuizAttempt');
@@ -939,19 +939,26 @@ router.post('/:id/regrade-started', protect, async (req, res) => {
       return res.status(404).json({ success: false, message: 'Quiz not found or unauthorized' });
     }
 
-    const pendingAttempts = await QuizAttempt.find({
+    const targetAttempts = await QuizAttempt.find({
       quizId: quiz._id,
       teacherId: req.user._id,
-      status: { $in: ['started', 'in-progress'] }
+      status: { $in: ['started', 'in-progress', 'submitted', 'graded'] }
     });
 
     let gradedCount = 0;
-    for (const attempt of pendingAttempts) {
+    for (const attempt of targetAttempts) {
       const savedList = Array.isArray(attempt.answers) ? attempt.answers : [];
       const hasAnyAnswer = savedList.some(a => String(a?.studentAnswer || '').trim() !== '');
       if (!hasAnyAnswer) continue;
 
-      const ansArray = (quiz.questions || []).map((_, idx) => savedList[idx]?.studentAnswer || '');
+      const ansArray = (quiz.questions || []).map((q, idx) => {
+        const qId = (q.id || q._id)?.toString();
+        const byId = savedList.find(a =>
+          (qId && a?.questionId === qId) || a?.questionId === `q_${idx}`
+        );
+        return (byId ? byId.studentAnswer : savedList[idx]?.studentAnswer) || '';
+      });
+
       const grading = await gradingService.gradeQuizAttempt(quiz.questions || [], ansArray);
 
       attempt.answers = grading.gradedAnswers;
@@ -972,13 +979,13 @@ router.post('/:id/regrade-started', protect, async (req, res) => {
       gradedCount,
       message: gradedCount > 0
         ? `Successfully calculated marks for ${gradedCount} student(s)!`
-        : 'No pending attempts with saved answers found.'
+        : 'No attempts with saved answers found.'
     });
   } catch (error) {
-    console.error('Error regrading started attempts:', error);
+    console.error('Error regrading attempts:', error);
     res.status(500).json({
       success: false,
-      message: error.message || 'Failed to calculate pending marks'
+      message: error.message || 'Failed to calculate marks'
     });
   }
 });
