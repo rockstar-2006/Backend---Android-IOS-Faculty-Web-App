@@ -116,7 +116,7 @@ class GradingService {
     if (stripPrefix(sNorm) && stripPrefix(sNorm) === stripPrefix(cNorm)) return true;
 
     const extractLetter = (val) => {
-      const m = val.match(/^(?:OPTION\s*)?([A-D])[\)\.\:\-]?$/i);
+      const m = val.match(/^(?:OPTION\s*)?([A-D])(?:\s*$|\s*[\)\.\:\—\–\-])/i);
       return m ? m[1].toUpperCase() : null;
     };
 
