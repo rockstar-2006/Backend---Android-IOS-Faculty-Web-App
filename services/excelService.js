@@ -118,12 +118,40 @@ class ExcelService {
     ];
     XLSX.utils.book_append_sheet(wb, wsSummary, 'Summary');
 
-    // Individual student sheets (limit to first 20 for performance)
-    attempts.slice(0, 20).forEach((attempt, index) => {
+    // Consolidated All Responses sheet (every student & every question in one table)
+    const allResponsesData = [
+      ['Student Name', 'USN / Roll No', 'Question #', 'Question', 'Student Answer', 'Correct Answer', 'Result', 'Marks']
+    ];
+    attempts.forEach((attempt) => {
+      if (Array.isArray(attempt.answers)) {
+        attempt.answers.forEach((ans, qNum) => {
+          allResponsesData.push([
+            attempt.studentName || 'N/A',
+            attempt.studentRollNo || attempt.studentUSN || 'N/A',
+            `Q${qNum + 1}`,
+            ans.question || 'N/A',
+            ans.studentAnswer || 'Not answered',
+            ans.correctAnswer || 'N/A',
+            ans.isCorrect ? 'Correct' : 'Incorrect',
+            ans.marks || 0
+          ]);
+        });
+      }
+    });
+    const wsAllResponses = XLSX.utils.aoa_to_sheet(allResponsesData);
+    wsAllResponses['!cols'] = [
+      { wch: 22 }, { wch: 16 }, { wch: 10 }, { wch: 45 },
+      { wch: 30 }, { wch: 30 }, { wch: 12 }, { wch: 10 }
+    ];
+    XLSX.utils.book_append_sheet(wb, wsAllResponses, 'All_Responses');
+
+    // Individual student sheets for ALL students (unique, sanitized <= 31 chars)
+    const usedSheetNames = new Set(['Summary', 'All_Responses']);
+    attempts.forEach((attempt, index) => {
       const studentData = [
         ['Student Details'],
         ['Name:', attempt.studentName || 'N/A'],
-        ['USN:', attempt.studentUSN || 'N/A'],
+        ['USN:', attempt.studentRollNo || attempt.studentUSN || 'N/A'],
         ['Email:', attempt.studentEmail || 'N/A'],
         ['Branch:', attempt.studentBranch || 'N/A'],
         ['Year:', attempt.studentYear || 'N/A'],
@@ -154,7 +182,17 @@ class ExcelService {
         { wch: 30 }, { wch: 12 }, { wch: 10 }
       ];
 
-      const sheetName = `${attempt.studentUSN || 'Student_' + index}`.substring(0, 31); // Excel sheet name limit
+      const rawBase = String(attempt.studentRollNo || attempt.studentUSN || attempt.studentName || `Student_${index + 1}`)
+        .replace(/[:\\/?*\[\]]/g, '_')
+        .trim() || `Student_${index + 1}`;
+      let sheetName = rawBase.substring(0, 31);
+      let suffix = 2;
+      while (usedSheetNames.has(sheetName)) {
+        const suffixStr = `_${suffix}`;
+        sheetName = `${rawBase.substring(0, 31 - suffixStr.length)}${suffixStr}`;
+        suffix++;
+      }
+      usedSheetNames.add(sheetName);
       XLSX.utils.book_append_sheet(wb, wsStudent, sheetName);
     });
 
